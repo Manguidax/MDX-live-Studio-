@@ -1,1 +1,66 @@
+name: Build MDX Live Studio APK
 
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Extract Android project
+        run: |
+          mkdir -p /tmp/mdx-source
+          ZIP_NAME="MDX-Live-Studio-v0.3.1.zip"
+          [ -f "$ZIP_NAME" ] || ZIP_NAME="MDX-Live-Studio-Source.zip"
+          unzip -q "$ZIP_NAME" -d /tmp/mdx-source
+
+          if [ -d "/tmp/mdx-source/MDX-Live-Studio-Android" ]; then
+            cp -a /tmp/mdx-source/MDX-Live-Studio-Android/. .
+          else
+            cp -a /tmp/mdx-source/. .
+          fi
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Build APK with retries
+        shell: bash
+        run: |
+          for attempt in 1 2 3 4; do
+            echo "Build attempt $attempt of 4"
+
+            if gradle assembleDebug --no-daemon; then
+              echo "APK built successfully!"
+              exit 0
+            fi
+
+            if [ "$attempt" -lt 4 ]; then
+              WAIT=$((attempt * 30))
+              echo "Build failed. Waiting ${WAIT}s before retry..."
+              sleep "$WAIT"
+            fi
+          done
+
+          echo "All build attempts failed."
+          exit 1
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: MDX-Live-Studio-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
